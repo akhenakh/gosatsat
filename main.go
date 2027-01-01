@@ -39,6 +39,9 @@ func main() {
 
 	if *demo {
 		loadDemoData()
+		if *dark {
+			st.cfg.DarkMode = true
+		}
 		switch *tab {
 		case "map":
 			st.tab = tabMap

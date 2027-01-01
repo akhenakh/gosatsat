@@ -17,65 +17,90 @@ func passesView() {
 				emptyPasses()
 				return
 			}
+			sel := Use[TableSelection]("passes-selection")
 			table := []TableColumn[*Pass]{
 				{
-					Label: "Satellite", Width: 0,
+					Label: "Satellite", Width: 0, MinWidth: 160, Resizable: true,
 					Cell: func(p *Pass) {
-						Label(fmt.Sprintf("%s (%d)", p.Name, p.NoradID))
+						Label(fmt.Sprintf("%s (%d)", p.Name, p.NoradID), MaxLines(1), TextEllipsis())
 					},
 					Less: func(a, b *Pass) bool { return a.Name < b.Name },
 				},
 				{
-					Label: "AOS (local)", Width: 170, DefaultDesc: false,
-					Cell: func(p *Pass) { Label(p.Details.AOS.Local().Format("Mon 02 Jan 15:04:05")) },
+					Label: "AOS (local)", Width: 170, MinWidth: 140, DefaultDesc: false, Resizable: true,
+					Cell: func(p *Pass) { Label(p.Details.AOS.Local().Format("Mon 02 Jan 15:04:05"), MaxLines(1), TextEllipsis()) },
 					Less: func(a, b *Pass) bool { return a.Details.AOS.Before(b.Details.AOS) },
 				},
 				{
-					Label: "Max el.", Width: 80, Alignment: AlignEnd,
-					Cell: func(p *Pass) { Label(fmt.Sprintf("%.1f°", p.Details.MaxElevation)) },
+					Label: "Max el.", Width: 80, MinWidth: 64, Alignment: AlignEnd, Resizable: true,
+					Cell: func(p *Pass) { Label(fmt.Sprintf("%.1f°", p.Details.MaxElevation), MaxLines(1), TextEllipsis()) },
 					Less: func(a, b *Pass) bool { return a.Details.MaxElevation < b.Details.MaxElevation },
 				},
 				{
-					Label: "Duration", Width: 90, Alignment: AlignEnd,
-					Cell: func(p *Pass) { Label(p.Details.Duration.Truncate(time.Second).String()) },
+					Label: "Duration", Width: 90, MinWidth: 70, Alignment: AlignEnd, Resizable: true,
+					Cell: func(p *Pass) { Label(p.Details.Duration.Truncate(time.Second).String(), MaxLines(1), TextEllipsis()) },
 					Less: func(a, b *Pass) bool { return a.Details.Duration < b.Details.Duration },
 				},
 				{
-					Label: "In", Width: 110, Alignment: AlignEnd,
-					Cell: func(p *Pass) { Label(countdown(p.Details.AOS)) },
+					Label: "In", Width: 110, MinWidth: 80, Alignment: AlignEnd, Resizable: true,
+					Cell: func(p *Pass) { Label(countdown(p.Details.AOS), MaxLines(1), TextEllipsis()) },
 					Less: func(a, b *Pass) bool { return a.Details.AOS.Before(b.Details.AOS) },
 				},
 			}
 			attrs := TableAttrs[*Pass]{
 				RowHeight:         32,
 				DefaultSortColumn: 1,
+				Selection:         sel,
 				OnRow: func(i int, p *Pass) {
 					// SatSat-style row tinting: in-progress green, finished grey.
-					switch {
-					case !p.Details.AOS.After(st.now) && p.Details.LOS.After(st.now):
-						if st.cfg.DarkMode {
-							ModAttrs(Background(120, 40, 22, 1))
-						} else {
-							ModAttrs(Background(120, 60, 88, 1))
-						}
-					case p.Details.LOS.Before(st.now):
-						if st.cfg.DarkMode {
-							ModAttrs(Background(0, 0, 22, 1))
-						} else {
-							ModAttrs(Background(0, 0, 93, 1))
+					// The table paints selection/hover; only tint unselected rows.
+					if !sel.IsSelected(p) && !IsHovered() {
+						switch {
+						case !p.Details.AOS.After(st.now) && p.Details.LOS.After(st.now):
+							ModAttrs(BackgroundVec(ToneFor(ToneSuccess).SoftBg))
+						case p.Details.LOS.Before(st.now):
+							ModAttrs(BackgroundVec(ToneFor(ToneNeutral).SoftBg))
 						}
 					}
-					if IsHovered() {
-						ModAttrs(Background(223, 40, 95, 1))
-					}
+					ContextMenu(func() {
+						if MenuItem(IcoEye, "Open details") {
+							st.openPassDetail(p)
+						}
+						MenuSeparator()
+						if MenuItem(IcoCopy, "Copy satellite") {
+							RequestTextCopy(fmt.Sprintf("%s (%d)", p.Name, p.NoradID))
+							copiedToast(fmt.Sprintf("%s (%d)", p.Name, p.NoradID))
+						}
+						if MenuItem(IcoCopy, "Copy pass summary") {
+							summary := passSummary(p)
+							RequestTextCopy(summary)
+							copiedToast(summary)
+						}
+						if MenuItem(IcoCopy, "Copy AOS time") {
+							aos := p.Details.AOS.Local().Format("Mon 02 Jan 2006 15:04:05 MST")
+							RequestTextCopy(aos)
+							copiedToast(aos)
+						}
+					})
 					if PressAction() {
 						st.openPassDetail(p)
 					}
 				},
 			}
-			TableExt[*Pass]("passes-table", attrs, table, passes, func(p *Pass) any { return p })
+			activated, ok := TableExt[*Pass]("passes-table", attrs, table, passes, func(p *Pass) any { return p })
+			if ok && activated != nil {
+				st.openPassDetail(activated)
+			}
 		})
 	})
+}
+
+func passSummary(p *Pass) string {
+	return fmt.Sprintf("%s (%d) — AOS %s, max %.1f°, duration %s",
+		p.Name, p.NoradID,
+		p.Details.AOS.Local().Format("Mon 02 Jan 2006 15:04:05 MST"),
+		p.Details.MaxElevation,
+		p.Details.Duration.Truncate(time.Second))
 }
 
 func emptyPasses() {
@@ -106,7 +131,7 @@ func nextPassCard(passes []*Pass) {
 		}
 	}
 	Container(Attrs(Row, Expand, CrossMid, Gap(16), Pad2(14, 16), Corners(6), UseSurface(SurfacePanel)), func() {
-		Icon(TypCalendar, FontSize(26))
+		Icon(IcoCalendar, FontSize(26))
 		if next == nil {
 			Container(Attrs(Gap(2)), func() {
 				Label("Upcoming passes", FontWeight(WeightBold))

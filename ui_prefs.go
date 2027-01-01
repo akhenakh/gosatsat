@@ -32,8 +32,61 @@ func (s *State) openPrefs() {
 	} else {
 		d.lat, d.lng, d.alt = "0", "0", "0"
 	}
+	d.snapshot = prefsFingerprint(d)
 	s.prefs = d
 	s.view = viewPrefs
+}
+
+func prefsFingerprint(d *prefsDraft) string {
+	ids := make([]int, 0, len(d.tracked))
+	for id, on := range d.tracked {
+		if on {
+			ids = append(ids, id)
+		}
+	}
+	sort.Ints(ids)
+	return fmt.Sprintf("%q|%q|%q|%q|%.2f|%q|%q|%d|%t|%t|%v",
+		d.locationName, d.lat, d.lng, d.alt, d.minElevation,
+		strings.Join(d.tleSources, "\x00"), strings.Join(d.xpSources, "\x00"),
+		d.refreshHours, d.darkMode, d.notifications, ids)
+}
+
+func (s *State) prefsDirty() bool {
+	if s.prefs == nil {
+		return false
+	}
+	return prefsFingerprint(s.prefs) != s.prefs.snapshot
+}
+
+func searchInputAttrs(placeholder string) TextInputAttrs {
+	a := DefaultTextInputAttrs()
+	a.Placeholder = placeholder
+	a.NoAutoFocus = true
+	a.Clearable = true
+	a.Prefix = func() { Icon(IcoSearch, FontSize(13)) }
+	return a
+}
+
+func coordError(raw string, lo, hi float64, name string) string {
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil {
+		return name + " must be a number."
+	}
+	if v < lo || v > hi {
+		return fmt.Sprintf("%s must be between %g and %g.", name, lo, hi)
+	}
+	return ""
+}
+
+func altitudeError(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if _, err := strconv.ParseFloat(raw, 64); err != nil {
+		return "Altitude must be a number."
+	}
+	return ""
 }
 
 func (s *State) savePrefs() {
@@ -53,6 +106,10 @@ func (s *State) savePrefs() {
 	}
 	if lat < -90 || lat > 90 || lng < -180 || lng > 180 {
 		d.err = "Latitude must be -90..90 and longitude -180..180."
+		return
+	}
+	if altitudeError(d.alt) != "" {
+		d.err = "Altitude must be a number."
 		return
 	}
 
@@ -79,6 +136,8 @@ func (s *State) savePrefs() {
 
 	if err := saveConfig(s.cfg); err != nil {
 		d.err = err.Error()
+		d.alert = err.Error()
+		d.alertOpen = true
 		return
 	}
 	s.prefs = nil
@@ -105,62 +164,79 @@ func prefsView() {
 		st.openPrefs()
 	}
 	d := st.prefs
+	latErr := coordError(d.lat, -90, 90, "Latitude")
+	lngErr := coordError(d.lng, -180, 180, "Longitude")
+	altErr := altitudeError(d.alt)
+	formInvalid := latErr != "" || lngErr != "" || altErr != ""
+
 	Container(Attrs(Viewport), func() {
 		Container(Attrs(Row, Expand, FixHeight(52), UseSurface(SurfaceToolbar), Pad2(0, 14), Gap(10), CrossMid), func() {
-			if Button(TypArrowLeft, "Back") {
+			if Button(IcoArrowLeft, "Back") {
 				st.goBack()
 			}
+			TooltipFor(GetLastId(), "Back (Esc)")
 			Label("Preferences", FontSize(17), FontWeight(WeightBold))
 			Filler(1)
 			if d.err != "" {
-				Label(d.err, FontSize(12), warnText())
+				Label(d.err, FontSize(12), warnText(), MaxLines(1), TextEllipsis())
 			}
 			NextButtonType(ButtonPrimary)
-			if Button(SymPass, "Save") {
+			NextButtonDisabled(formInvalid)
+			if Button(IcoSave, "Save") {
 				st.savePrefs()
 			}
+			TooltipFor(GetLastId(), "Save preferences")
 		})
 		Container(Attrs(Viewport, Pad(16)), func() {
 			ScrollOnInput()
 			ScrollBars()
 			avail := GetContentWidth()
 			if avail >= 1000 {
-				Container(Attrs(Row, Gap(28), CrossAlign(AlignStart)), func() {
-					Container(Attrs(Grow(1), Gap(22)), func() {
-						locationSection(d)
+				Container(Attrs(Row, Expand, Gap(28), CrossAlign(AlignStart)), func() {
+					Container(Attrs(Grow(1), ExtrinsicWidth, Gap(22)), func() {
+						locationSection(d, latErr, lngErr, altErr)
 						elevationSection(d)
 						appearanceSection(d)
 					})
-					Container(Attrs(Grow(1), Gap(22)), func() {
+					Container(Attrs(Grow(1), ExtrinsicWidth, Gap(22)), func() {
 						trackingSection(d)
 						sourcesSection(d)
 					})
 				})
-				return
+			} else {
+				Container(Attrs(Expand, Gap(22), MaxWidth(1000)), func() {
+					locationSection(d, latErr, lngErr, altErr)
+					trackingSection(d)
+					elevationSection(d)
+					sourcesSection(d)
+					appearanceSection(d)
+				})
 			}
-			Container(Attrs(Gap(22), MaxWidth(1000)), func() {
-				locationSection(d)
-				trackingSection(d)
-				elevationSection(d)
-				sourcesSection(d)
-				appearanceSection(d)
-			})
 		})
+		if ConfirmDialogExt(&d.confirmClose, "Discard changes?", "Your unsaved preference changes will be lost.", DialogAttrs{
+			Tone:         ToneWarning,
+			ConfirmLabel: "Discard",
+			CancelLabel:  "Keep editing",
+		}) {
+			st.prefs = nil
+			st.view = viewMain
+		}
+		if d.alert != "" {
+			AlertDialogExt(&d.alertOpen, "Could not save preferences", d.alert, DialogAttrs{Tone: ToneDanger})
+		}
 	})
 }
 
-func locationSection(d *prefsDraft) {
+func locationSection(d *prefsDraft, latErr, lngErr, altErr string) {
 	sectionHeader("Location")
-	Container(Attrs(Gap(8)), func() {
+	Container(Attrs(Expand, Gap(8)), func() {
 		Container(Attrs(Row, Gap(8), CrossMid), func() {
 			Container(Attrs(Grow(1)), func() {
-				a := DefaultTextInputAttrs()
-				a.Placeholder = "Search a city…"
-				a.NoAutoFocus = true
+				a := searchInputAttrs("Search a city…")
 				TextInputExt(&d.cityQuery, a)
 			})
 			if d.locationName != "" {
-				Label("current: "+d.locationName, FontSize(12), muted())
+				Label("current: "+d.locationName, FontSize(12), muted(), MaxLines(1), TextEllipsis())
 			}
 		})
 		if q := strings.TrimSpace(d.cityQuery); q != "" {
@@ -177,10 +253,10 @@ func locationSection(d *prefsDraft) {
 				}
 			})
 		}
-		Container(Attrs(Row, Gap(10), CrossMid), func() {
-			numberField("Latitude", &d.lat)
-			numberField("Longitude", &d.lng)
-			numberField("Altitude (m)", &d.alt)
+		Container(Attrs(Row, Gap(10), CrossAlign(AlignStart)), func() {
+			numberField("Latitude", &d.lat, latErr)
+			numberField("Longitude", &d.lng, lngErr)
+			numberField("Altitude (m)", &d.alt, altErr)
 		})
 		Container(Attrs(Gap(3)), func() {
 			Label("Location name (optional)", FontSize(12), muted())
@@ -192,39 +268,38 @@ func locationSection(d *prefsDraft) {
 	})
 }
 
-func numberField(label string, buf *string) {
+func numberField(label string, buf *string, errMsg string) {
 	Container(Attrs(Gap(3)), func() {
 		Label(label, FontSize(12), muted())
 		a := DefaultTextInputAttrs()
 		a.MinWidth = 130
 		a.FixedWidth = true
 		a.NoAutoFocus = true
+		a.Error = errMsg
 		TextInputExt(buf, a)
 	})
 }
 
 func clickableRow(label string) bool {
 	clicked := false
-	Container(Attrs(Row, Expand, FixHeight(26), CrossMid, Pad2(0, 8), Corners(4)), func() {
+	Container(Attrs(Row, Expand, FixHeight(26), CrossMid, Pad2(0, 8), Corners(4), Cursor(CursorPointer)), func() {
 		if IsHovered() {
 			ModAttrs(Background(210, 40, 90, 1))
 		}
 		if PressAction() {
 			clicked = true
 		}
-		Label(label, FontSize(13))
+		Label(label, FontSize(13), MaxLines(1), TextEllipsis())
 	})
 	return clicked
 }
 
 func trackingSection(d *prefsDraft) {
 	sectionHeader(fmt.Sprintf("Tracked satellites (%d/%d)", countTrue(d.tracked), maxTrackedSats))
-	Container(Attrs(Gap(8)), func() {
-		Container(Attrs(Row, Gap(10), CrossMid), func() {
+	Container(Attrs(Expand, Gap(8)), func() {
+		Container(Attrs(Row, Expand, Gap(10), CrossMid), func() {
 			Container(Attrs(Grow(1)), func() {
-				a := DefaultTextInputAttrs()
-				a.Placeholder = "Filter by name or NORAD ID…"
-				a.NoAutoFocus = true
+				a := searchInputAttrs("Filter by name or NORAD ID…")
 				TextInputExt(&d.satQuery, a)
 			})
 			CheckBox(&d.activeOnly, "Active transponders only")
@@ -257,10 +332,12 @@ func filteredSats(query string, activeOnly bool) []*Sat {
 }
 
 func satelliteList(listKey any, sats []*Sat, tracked map[int]bool) {
-	VirtualListView(listKey, len(sats),
-		func(i int) any { return sats[i] },
-		func(i int, w float32) float32 { return 30 },
-		func(i int, w float32) {
+	VirtualListViewExt(listKey, VirtualListAttrs{
+		ItemCount:      len(sats),
+		ItemKey:        func(i int) any { return sats[i] },
+		ItemHeight:     func(i int, w float32) float32 { return 30 },
+		KeyboardScroll: true,
+		ItemView: func(i int, w float32) {
 			sat := sats[i]
 			Container(Attrs(Row, Expand, FixHeight(30), CrossMid, Gap(8), Pad2(0, 8)), func() {
 				if IsHovered() {
@@ -271,14 +348,16 @@ func satelliteList(listKey any, sats []*Sat, tracked map[int]bool) {
 				if sel != tracked[sat.NoradID] {
 					tracked[sat.NoradID] = sel
 				}
-				Label(fmt.Sprintf("%s  (%d)", sat.Name, sat.NoradID), FontSize(13))
+				Container(Attrs(Grow(1), Clip), func() {
+					Label(fmt.Sprintf("%s  (%d)", sat.Name, sat.NoradID), FontSize(13), MaxLines(1), TextEllipsis())
+				})
 				Filler(1)
 				if n := len(sat.Transponders); n > 0 {
 					Label(fmt.Sprintf("%d tp", n), FontSize(11), muted())
 				}
 			})
 		},
-	)
+	})
 }
 
 func countTrue(m map[int]bool) int {
@@ -293,7 +372,7 @@ func countTrue(m map[int]bool) int {
 
 func elevationSection(d *prefsDraft) {
 	sectionHeader("Minimum peak elevation")
-	Container(Attrs(Row, Gap(12), CrossMid), func() {
+	Container(Attrs(Row, Expand, Gap(12), CrossMid), func() {
 		v := float32(d.minElevation)
 		Slider(&v, SliderAttrs{Min: 0, Max: 90, Step: 1, Width: 260})
 		d.minElevation = float64(v)
@@ -310,9 +389,10 @@ func sourcesSection(d *prefsDraft) {
 	Container(Attrs(Row, Gap(10), CrossMid), func() {
 		Label(fmt.Sprintf("%d satellites loaded · last update %s", len(st.sats), lastFetchLabel()), FontSize(12), muted())
 		Filler(1)
-		if Button(SymRefresh, "Refresh now") {
+		if Button(IcoRefreshCw, "Refresh now") {
 			requestRefresh()
 		}
+		TooltipFor(GetLastId(), "Refresh orbital and transponder data (rate-limited)")
 	})
 }
 
@@ -331,18 +411,21 @@ func urlListEditor(list *[]string, keyPrefix string) {
 				Container(Attrs(Grow(1), Expand), func() {
 					a := DefaultTextInputAttrs()
 					a.NoAutoFocus = true
+					a.Clearable = true
+					a.MaxLength = 2048
 					TextInputExt(&(*list)[i], a)
 				})
-				if Button(SymDelete, "") {
+				if Button(IcoTrash2, "") {
 					del = i
 				}
+				TooltipFor(GetLastId(), "Remove source")
 			})
 		}
 	})
 	if del >= 0 && del < len(*list) {
 		*list = append((*list)[:del], (*list)[del+1:]...)
 	}
-	if Button(SymPlus, "Add source") {
+	if Button(IcoPlus, "Add source") {
 		*list = append(*list, "")
 	}
 }

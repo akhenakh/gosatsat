@@ -15,7 +15,7 @@ func mapView() {
 			base := ensureMapBase()
 			if base == nil {
 				Container(Attrs(Center, Gap(8)), func() {
-					Label("Rendering map…", FontSize(15))
+					SpinnerExt(SpinnerAttrs{Size: 18, Label: "Rendering map…"})
 					if st.mapErr != "" {
 						Label(st.mapErr, FontSize(12), warnText())
 					}
@@ -89,18 +89,22 @@ func satelliteMarker(sat *Sat, x, y float32) {
 
 func mapToolbar() {
 	Container(Attrs(Row, Expand, FixHeight(40), UseSurface(SurfacePanel), Pad2(0, 12), Gap(8), CrossMid), func() {
-		Icon(TypGlobe, FontSize(18))
+		Icon(IcoGlobe, FontSize(18))
 		Label("World map", FontWeight(WeightBold))
 		Label(fmt.Sprintf("center %.1f, %.1f · zoom %d", st.mapCenterLat, st.mapCenterLng, st.mapZoom), FontSize(12), muted())
 		Filler(1)
-		if Button(SymZoomOut, "") && st.mapZoom > 0 {
+		NextButtonDisabled(st.mapZoom <= 0)
+		if Button(IcoZoomOut, "") && st.mapZoom > 0 {
 			st.mapZoom--
 			st.invalidateMap()
 		}
-		if Button(SymZoomIn, "") && st.mapZoom < 6 {
+		TooltipFor(GetLastId(), "Zoom out (renders a larger map area)")
+		NextButtonDisabled(st.mapZoom >= 6)
+		if Button(IcoZoomIn, "") && st.mapZoom < 6 {
 			st.mapZoom++
 			st.invalidateMap()
 		}
+		TooltipFor(GetLastId(), "Zoom in (renders a more detailed map)")
 	})
 }
 

@@ -152,6 +152,10 @@ type prefsDraft struct {
 	activeOnly    bool
 	tracked       map[int]bool
 	err           string
+	alert         string
+	alertOpen     bool
+	confirmClose  bool
+	snapshot      string
 }
 
 func newState() *State {

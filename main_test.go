@@ -174,6 +174,41 @@ func TestGoBack(t *testing.T) {
 	}
 }
 
+// TestPrefsDirtyAndCloseConfirm verifies that unsaved preference edits require
+// confirmation before closing, while UI-only filter edits do not.
+func TestPrefsDirtyAndCloseConfirm(t *testing.T) {
+	loadDemoData()
+	st.openPrefs()
+	if st.prefs == nil {
+		t.Fatal("openPrefs did not create a draft")
+	}
+	if st.prefsDirty() {
+		t.Fatal("fresh preferences draft should be clean")
+	}
+	d := st.prefs
+	d.cityQuery = "Zurich"
+	if st.prefsDirty() {
+		t.Fatal("filter query should not mark preferences dirty")
+	}
+	origLat := d.lat
+	d.lat = "10"
+	if !st.prefsDirty() {
+		t.Fatal("coordinate edit should mark preferences dirty")
+	}
+	if !st.goBack() || st.view != viewPrefs || !d.confirmClose {
+		t.Fatalf("goBack with dirty prefs should open a confirmation, view=%d confirm=%v", st.view, d.confirmClose)
+	}
+	if img := shirei.RenderToImage(900, 620, RootView); img == nil {
+		t.Fatal("rendering the discard confirmation returned nil")
+	}
+	d.lat = origLat
+	d.cityQuery = ""
+	d.confirmClose = false
+	if !st.goBack() || st.view != viewMain || st.prefs != nil {
+		t.Fatal("clean prefs should close without confirmation")
+	}
+}
+
 // TestEscapeGoesBack drives a real frame with the Escape key so the RootView
 // wiring, not just goBack, is covered.
 func TestEscapeGoesBack(t *testing.T) {

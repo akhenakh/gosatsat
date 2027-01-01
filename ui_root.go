@@ -45,7 +45,7 @@ func isQuitCombo(c KeyCombo) bool {
 }
 
 // goBack closes the top of the view stack, mirroring the Back button. It
-// reports whether a view was closed.
+// reports whether a view was closed or a confirmation was opened.
 func (s *State) goBack() bool {
 	switch s.view {
 	case viewPassDetail:
@@ -53,6 +53,12 @@ func (s *State) goBack() bool {
 		s.view = viewMain
 		return true
 	case viewPrefs:
+		if s.prefsDirty() {
+			if s.prefs != nil {
+				s.prefs.confirmClose = true
+			}
+			return true
+		}
 		s.prefs = nil
 		s.view = viewMain
 		return true
@@ -62,9 +68,9 @@ func (s *State) goBack() bool {
 
 func loadingView() {
 	Container(Attrs(Viewport, Center, Gap(12)), func() {
-		Image(app.ResourcePath("sat_picto.png"), Vec2{150, 96})
+		ImageExt(app.ResourcePath("sat_picto.png"), Vec2{150, 96}, ImageAttrs{Fit: ImageFitContain})
 		Label("SatSat", FontSize(26), FontWeight(WeightBold))
-		Label("Fetching orbital data…")
+		SpinnerExt(SpinnerAttrs{Size: 18, Label: "Fetching orbital data…"})
 	})
 }
 
@@ -88,74 +94,97 @@ func mainView() {
 
 func headerBar() {
 	Container(Attrs(Row, Expand, FixHeight(52), UseSurface(SurfaceToolbar), Pad2(0, 14), Gap(12), CrossMid, Clip), func() {
-		Image(app.ResourcePath("sat_picto.png"), Vec2{42, 28})
+		ImageExt(app.ResourcePath("sat_picto.png"), Vec2{42, 28}, ImageAttrs{Fit: ImageFitContain})
 		Label("SatSat", FontSize(17), FontWeight(WeightBold))
 		Label("•", TextColor(0, 0, 100, 0.5))
-		Icon(TypLocation, FontSize(15))
-		Label(st.locationName())
+		Icon(IcoMapPin, FontSize(15))
+		Container(Attrs(Shrink(1), Clip), func() {
+			Tooltip(st.locationName())
+			Label(st.locationName(), MaxLines(1), TextEllipsis())
+		})
 		Filler(1)
 		if st.fetching {
 			if st.fromCache {
-				Label("cached · refreshing…", FontSize(12), TextColor(0, 0, 100, 0.7))
+				SpinnerExt(SpinnerAttrs{Size: 13, Label: "cached · refreshing…"})
 			} else {
-				Label("refreshing…", FontSize(12), TextColor(0, 0, 100, 0.7))
+				SpinnerExt(SpinnerAttrs{Size: 13, Label: "refreshing…"})
 			}
 		} else if !st.lastFetch.IsZero() {
 			Label("updated "+st.lastFetch.Local().Format("15:04"), FontSize(12), TextColor(0, 0, 100, 0.7))
 		}
-		if Button(SymRefresh, "Refresh") {
+		if Button(IcoRefreshCw, "Refresh") {
 			requestRefresh()
 		}
-		if Button(TypCog, "Settings") {
+		TooltipFor(GetLastId(), "Refresh orbital and transponder data (rate-limited)")
+		if Button(IcoSettings, "Settings") {
 			st.openPrefs()
 		}
+		TooltipFor(GetLastId(), "Open preferences")
 	})
 }
 
 func tabBar() {
 	TabStrip(func() {
-		if TabItem(tabPasses, "Calendar", st.tab == tabPasses, nil) {
+		if TabItemExt(tabPasses, "Calendar", st.tab == tabPasses, TabItemAttrs{Icon: IcoCalendar}, nil) {
 			st.tab = tabPasses
 		}
-		if TabItem(tabMap, "Map", st.tab == tabMap, nil) {
+		if TabItemExt(tabMap, "Map", st.tab == tabMap, TabItemAttrs{Icon: IcoMap}, nil) {
 			st.tab = tabMap
 		}
-		if TabItem(tabSky, "Live", st.tab == tabSky, nil) {
+		if TabItemExt(tabSky, "Live", st.tab == tabSky, TabItemAttrs{Icon: IcoRadar}, nil) {
 			st.tab = tabSky
 		}
 	}, func() {
-		Label(fmt.Sprintf("%d tracked", len(st.cfg.TrackedSats)), FontSize(12))
+		Badge(NoIcon, fmt.Sprintf("%d tracked", len(st.cfg.TrackedSats)), ToneNeutral)
 	})
 }
 
 func statusBar() {
 	Container(Attrs(Row, Expand, FixHeight(28), UseSurface(SurfacePanel), Pad2(0, 14), Gap(14), CrossMid, Clip), func() {
-		if st.fetching {
+		var status string
+		var style TextStyleFn
+		switch {
+		case st.fetching:
 			if st.fromCache {
-				Label("Using cached elements while refreshing…", FontSize(12))
+				status = "Using cached elements while refreshing…"
 			} else {
-				Label("Fetching TLEs and transponders…", FontSize(12))
+				status = "Fetching TLEs and transponders…"
 			}
-		} else if len(st.fetchErrs) > 0 {
-			Label(fmt.Sprintf("%d source error(s): %s", len(st.fetchErrs), st.fetchErrs[0]), FontSize(12), warnText())
-		} else if st.cfgWarn != "" {
-			Label(st.cfgWarn, FontSize(12), warnText())
-		} else if st.fetchNotice != "" {
-			Label(st.fetchNotice, FontSize(12), muted())
-		} else if !st.lastFetch.IsZero() {
-			Label(fmt.Sprintf("Data OK · %d satellites", len(st.sats)), FontSize(12))
-		} else {
-			Label("Waiting for data…", FontSize(12))
+		case len(st.fetchErrs) > 0:
+			status = fmt.Sprintf("%d source error(s): %s", len(st.fetchErrs), st.fetchErrs[0])
+			style = warnText()
+		case st.cfgWarn != "":
+			status = st.cfgWarn
+			style = warnText()
+		case st.fetchNotice != "":
+			status = st.fetchNotice
+			style = muted()
+		case !st.lastFetch.IsZero():
+			status = fmt.Sprintf("Data OK · %d satellites", len(st.sats))
+		default:
+			status = "Waiting for data…"
 		}
+		Container(Attrs(Shrink(1), Clip), func() {
+			Tooltip(status)
+			if style != nil {
+				Label(status, FontSize(12), style, MaxLines(1), TextEllipsis())
+			} else {
+				Label(status, FontSize(12), MaxLines(1), TextEllipsis())
+			}
+		})
 		Filler(1)
 		Label(fmt.Sprintf("Min elevation %.0f°", st.cfg.MinElevation), FontSize(12))
 		Label(st.now.Local().Format("Mon 02 Jan 15:04:05"), FontSize(12))
 	})
 }
 
+func copiedToast(what string) {
+	Toast(IcoCopy, "Copied", what)
+}
+
 func sectionHeader(title string) {
 	Container(Attrs(Row, Expand, CrossMid, Gap(8), Pad2(8, 0)), func() {
 		Label(title, FontSize(14), FontWeight(WeightBold))
-		Element(Attrs(Grow(1), FixHeight(1), Background(0, 0, 70, 1)))
+		Element(Attrs(Grow(1), FixHeight(1), BackgroundVec(CurrentColorScheme.Divider)))
 	})
 }

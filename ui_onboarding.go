@@ -25,7 +25,7 @@ func onboardingView() {
 	st.initOnboarding()
 	Container(Attrs(Viewport), func() {
 		Container(Attrs(Row, Expand, FixHeight(64), UseSurface(SurfaceToolbar), Pad2(0, 20), Gap(12), CrossMid), func() {
-			Image(app.ResourcePath("sat_picto.png"), Vec2{52, 34})
+			ImageExt(app.ResourcePath("sat_picto.png"), Vec2{52, 34}, ImageAttrs{Fit: ImageFitContain})
 			Container(Attrs(Gap(2)), func() {
 				Label("SatSat", FontSize(20), FontWeight(WeightBold))
 				Label("Native satellite pass tracker", FontSize(12), TextColor(0, 0, 100, 0.8))
@@ -43,12 +43,12 @@ func onboardingView() {
 }
 
 func stepPill(text string, active bool) {
-	bg := Vec4{0, 0, 70, 1}
+	attrs := Attrs(Pad2(4, 12), Corners(12), UseSurface(SurfaceSubtle))
 	if active {
-		bg = Vec4{210, 70, 45, 1}
+		attrs = Attrs(Pad2(4, 12), Corners(12), UseSolidTone(ToneAccent))
 	}
-	Container(Attrs(Pad2(4, 12), Corners(12), BackgroundVec(bg)), func() {
-		Label(text, FontSize(12), TextColor(0, 0, 100, 1))
+	Container(attrs, func() {
+		Label(text, FontSize(12))
 	})
 }
 
@@ -73,9 +73,7 @@ func onboardCityPicker() {
 	Container(Attrs(Grow(1), Expand, Clip, Gap(8)), func() {
 		Label("Pick a city", FontSize(16), FontWeight(WeightBold))
 		Container(Attrs(Expand), func() {
-			a := DefaultTextInputAttrs()
-			a.Placeholder = "Search cities…"
-			a.NoAutoFocus = true
+			a := searchInputAttrs("Search cities…")
 			TextInputExt(&st.obCityQuery, a)
 		})
 		Container(Attrs(Grow(1), Expand, Clip, Corners(6), BorderWidth(1), BorderColor(0, 0, 80, 1)), func() {
@@ -84,21 +82,27 @@ func onboardCityPicker() {
 				Container(Attrs(Viewport, Center), func() { Label("No matching city.") })
 				return
 			}
-			VirtualListView("ob-cities", len(list), func(i int) any { return i }, func(i int, w float32) float32 { return 30 }, func(i int, w float32) {
-				c := list[i]
-				Container(Attrs(Row, Expand, FixHeight(30), CrossMid, Gap(8), Pad2(0, 10)), func() {
-					if IsHovered() {
-						ModAttrs(Background(223, 40, 92, 1))
-					}
-					if PressAction() {
-						st.obLat = strconv.FormatFloat(c.Lat, 'f', 5, 64)
-						st.obLng = strconv.FormatFloat(c.Lng, 'f', 5, 64)
-						st.obAlt = strconv.FormatFloat(c.Alt, 'f', 0, 64)
-						st.obCityName = cityLabel(c)
-						st.obUseCity = true
-					}
-					Label(cityLabel(c), FontSize(13))
-				})
+			VirtualListViewExt("ob-cities", VirtualListAttrs{
+				ItemCount:      len(list),
+				ItemKey:        func(i int) any { return i },
+				ItemHeight:     func(i int, w float32) float32 { return 30 },
+				KeyboardScroll: true,
+				ItemView: func(i int, w float32) {
+					c := list[i]
+					Container(Attrs(Row, Expand, FixHeight(30), CrossMid, Gap(8), Pad2(0, 10), Cursor(CursorPointer)), func() {
+						if IsHovered() {
+							ModAttrs(Background(223, 40, 92, 1))
+						}
+						if PressAction() {
+							st.obLat = strconv.FormatFloat(c.Lat, 'f', 5, 64)
+							st.obLng = strconv.FormatFloat(c.Lng, 'f', 5, 64)
+							st.obAlt = strconv.FormatFloat(c.Alt, 'f', 0, 64)
+							st.obCityName = cityLabel(c)
+							st.obUseCity = true
+						}
+						Label(cityLabel(c), FontSize(13), MaxLines(1), TextEllipsis())
+					})
+				},
 			})
 		})
 	})
@@ -113,18 +117,21 @@ func onboardCoordsPanel(fixed bool) {
 	}
 	Container(attrs, func() {
 		Label("Or enter coordinates", FontSize(16), FontWeight(WeightBold))
-		numberField("Latitude (-90..90)", &st.obLat)
-		numberField("Longitude (-180..180)", &st.obLng)
-		numberField("Altitude (m)", &st.obAlt)
+		latErr := coordError(st.obLat, -90, 90, "Latitude")
+		lngErr := coordError(st.obLng, -180, 180, "Longitude")
+		altErr := altitudeError(st.obAlt)
+		numberField("Latitude (-90..90)", &st.obLat, latErr)
+		numberField("Longitude (-180..180)", &st.obLng, lngErr)
+		numberField("Altitude (m)", &st.obAlt, altErr)
 		latSt, lngSt, ok := st.obCoords()
 		if ok {
 			Label(formatLatLng(latSt, lngSt), FontSize(12), muted())
-		} else {
+		} else if latErr == "" && lngErr == "" && altErr == "" {
 			Label("Enter valid coordinates to continue.", FontSize(12), warnText())
 		}
 		NextButtonType(ButtonPrimary)
-		NextButtonDisabled(!ok)
-		if Button(TypArrowRight, "Continue") {
+		NextButtonDisabled(!ok || altErr != "")
+		if Button(IcoArrowRight, "Continue") {
 			st.onboardStep = 1
 			st.obSatQuery = ""
 		}
@@ -147,9 +154,7 @@ func onboardSatellites() {
 		})
 		Container(Attrs(Row, Gap(12), CrossMid), func() {
 			Container(Attrs(Grow(1)), func() {
-				a := DefaultTextInputAttrs()
-				a.Placeholder = "Filter by name or NORAD ID…"
-				a.NoAutoFocus = true
+				a := searchInputAttrs("Filter by name or NORAD ID…")
 				TextInputExt(&st.obSatQuery, a)
 			})
 			CheckBox(&st.obActiveOnly, "Active transponders only")
@@ -181,13 +186,13 @@ func onboardSatellites() {
 			satelliteList("ob-sats", sats, st.obTracked)
 		})
 		Container(Attrs(Row, CrossMid, Gap(10)), func() {
-			if Button(TypArrowLeft, "Back") {
+			if Button(IcoArrowLeft, "Back") {
 				st.onboardStep = 0
 			}
 			Label(fmt.Sprintf("%d selected (max %d)", countTrue(st.obTracked), maxTrackedSats), FontSize(12), muted())
 			Filler(1)
 			NextButtonType(ButtonPrimary)
-			if Button(TypRadar, "Start tracking") {
+			if Button(IcoRadar, "Start tracking") {
 				st.finishOnboarding()
 			}
 		})

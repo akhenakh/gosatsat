@@ -19,11 +19,11 @@ func skyView() {
 	entries := visibleSatellites(st.location(), st.trackedSats(), st.now)
 	Container(Attrs(Viewport), func() {
 		Container(Attrs(Row, Expand, FixHeight(40), UseSurface(SurfacePanel), Pad2(0, 12), Gap(8), CrossMid), func() {
-			Icon(TypRadar, FontSize(18))
+			Icon(IcoRadar, FontSize(18))
 			Label("Live sky", FontWeight(WeightBold))
 			Label(fmt.Sprintf("%d above horizon at %s", len(entries), st.now.Local().Format("15:04:05")), FontSize(12), muted())
 			Filler(1)
-			Label(st.locationName(), FontSize(12))
+			Label(st.locationName(), FontSize(12), MaxLines(1), TextEllipsis())
 		})
 		Container(Attrs(Row, Grow(1), Expand, Clip, Pad(10), Gap(14)), func() {
 			availW := GetContentWidth()
@@ -49,7 +49,7 @@ func skyView() {
 						return
 					}
 					for _, e := range entries {
-						ContainerWithKey(e.sat, Attrs(Row, Expand, FixHeight(44), CrossMid, Gap(8), Pad2(4, 6), Corners(4)), func() {
+						ContainerWithKey(e.sat, Attrs(Row, Expand, FixHeight(44), CrossMid, Gap(8), Pad2(4, 6), Corners(4), Cursor(CursorPointer)), func() {
 							if IsHovered() {
 								ModAttrs(Background(223, 40, 95, 1))
 							}
@@ -58,7 +58,7 @@ func skyView() {
 							}
 							drawElevationBadge(e.el)
 							Container(Attrs(Grow(1), Gap(1)), func() {
-								Label(e.sat.Name, FontSize(13), FontWeight(WeightSemibold))
+								Label(e.sat.Name, FontSize(13), FontWeight(WeightSemibold), MaxLines(1), TextEllipsis())
 								Label(fmt.Sprintf("az %.0f° · el %.1f° · %.0f km", e.az, e.el, e.rng), FontSize(11), muted())
 							})
 						})
@@ -71,6 +71,7 @@ func skyView() {
 
 func drawElevationBadge(el float64) {
 	Container(Attrs(FixSize(34, 34), Corners(17), Center, Background(230, 55, 46, 1)), func() {
+		Tooltip(fmt.Sprintf("Elevation %.1f° above horizon", el))
 		Label(fmt.Sprintf("%.0f°", el), FontSize(11), FontWeight(WeightBold), TextColor(0, 0, 100, 1))
 	})
 }
