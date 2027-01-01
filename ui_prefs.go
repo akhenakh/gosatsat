@@ -10,6 +10,14 @@ import (
 	. "go.hasen.dev/shirei/widgets"
 )
 
+const (
+	prefsSectionLocation = iota
+	prefsSectionSatellites
+	prefsSectionElevation
+	prefsSectionSources
+	prefsSectionAppearance
+)
+
 // openPrefs builds an editable draft from the current configuration.
 func (s *State) openPrefs() {
 	d := &prefsDraft{
@@ -187,31 +195,26 @@ func prefsView() {
 			}
 			TooltipFor(GetLastId(), "Save preferences")
 		})
-		Container(Attrs(Viewport, Pad(16)), func() {
-			ScrollOnInput()
-			ScrollBars()
-			avail := GetContentWidth()
-			if avail >= 1000 {
-				Container(Attrs(Row, Expand, Gap(28), CrossAlign(AlignStart)), func() {
-					Container(Attrs(Grow(1), ExtrinsicWidth, Gap(22)), func() {
-						locationSection(d, latErr, lngErr, altErr)
-						elevationSection(d)
-						appearanceSection(d)
-					})
-					Container(Attrs(Grow(1), ExtrinsicWidth, Gap(22)), func() {
+		Container(Attrs(Row, Grow(1), Expand, Extrinsic, Clip), func() {
+			prefsSidebar(d)
+			Container(Attrs(Grow(1), Expand, Extrinsic, Clip), func() {
+				Container(Attrs(Viewport, Pad(22)), func() {
+					ScrollOnInput()
+					ScrollBars()
+					switch d.section {
+					case prefsSectionSatellites:
 						trackingSection(d)
+					case prefsSectionElevation:
+						elevationSection(d)
+					case prefsSectionSources:
 						sourcesSection(d)
-					})
+					case prefsSectionAppearance:
+						appearanceSection(d)
+					default:
+						locationSection(d, latErr, lngErr, altErr)
+					}
 				})
-			} else {
-				Container(Attrs(Expand, Gap(22), MaxWidth(1000)), func() {
-					locationSection(d, latErr, lngErr, altErr)
-					trackingSection(d)
-					elevationSection(d)
-					sourcesSection(d)
-					appearanceSection(d)
-				})
-			}
+			})
 		})
 		if ConfirmDialogExt(&d.confirmClose, "Discard changes?", "Your unsaved preference changes will be lost.", DialogAttrs{
 			Tone:         ToneWarning,
@@ -225,6 +228,46 @@ func prefsView() {
 			AlertDialogExt(&d.alertOpen, "Could not save preferences", d.alert, DialogAttrs{Tone: ToneDanger})
 		}
 	})
+}
+
+func prefsSidebar(d *prefsDraft) {
+	NavListExt(NavListAttrs{
+		Width: 220,
+		Header: func() {
+			Container(Attrs(Gap(2)), func() {
+				Label("Configuration", FontSize(12), FontWeight(WeightSemibold))
+				Label(st.locationName(), FontSize(11), muted(), MaxLines(1), TextEllipsis())
+			})
+		},
+		Footer: func() {
+			if st.prefsDirty() {
+				Badge(NoIcon, "Unsaved changes", ToneWarning)
+			} else {
+				Label("Changes apply on Save", FontSize(11), muted(), MaxLines(1), TextEllipsis())
+			}
+		},
+	}, func() {
+		NavSection("Setup")
+		prefsNavItem(d, prefsSectionLocation, IcoMapPin, "Location", nil)
+		prefsNavItem(d, prefsSectionSatellites, IcoSatellite, "Satellites", func() {
+			Badge(NoIcon, fmt.Sprintf("%d", countTrue(d.tracked)), ToneNeutral)
+		})
+		prefsNavItem(d, prefsSectionElevation, IcoSliders, "Elevation", func() {
+			Label(fmt.Sprintf("%.0f°", d.minElevation), FontSize(11), muted())
+		})
+		NavSection("Data")
+		prefsNavItem(d, prefsSectionSources, IcoDatabase, "Sources", func() {
+			Label(fmt.Sprintf("%d", len(d.tleSources)+len(d.xpSources)), FontSize(11), muted())
+		})
+		NavSection("Application")
+		prefsNavItem(d, prefsSectionAppearance, IcoPalette, "Appearance", nil)
+	})
+}
+
+func prefsNavItem(d *prefsDraft, section int, icon IconGlyph, label string, trailing func()) {
+	if NavItemExt(section, label, d.section == section, NavItemAttrs{Icon: icon, Trailing: trailing}) {
+		d.section = section
+	}
 }
 
 func locationSection(d *prefsDraft, latErr, lngErr, altErr string) {

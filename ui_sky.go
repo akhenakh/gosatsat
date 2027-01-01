@@ -25,46 +25,114 @@ func skyView() {
 			Filler(1)
 			Label(st.locationName(), FontSize(12), MaxLines(1), TextEllipsis())
 		})
-		Container(Attrs(Row, Grow(1), Expand, Clip, Pad(10), Gap(14)), func() {
-			availW := GetContentWidth()
-			availH := GetContentHeight()
-			plotSize := availH
-			if max := availW * 0.62; max < plotSize {
-				plotSize = max
+		Container(Attrs(Grow(1), Expand, Extrinsic, Clip, Pad(10)), func() {
+			if st.skySplit <= 0 {
+				st.skySplit = 0.56
 			}
-			if plotSize < 160 {
-				plotSize = 160
-			}
-			Container(Attrs(FixWidth(plotSize), Expand, Clip, Center), func() {
-				img := ensureSkyPlot(int(plotSize))
-				id := UseImage("skyplot", img)
-				ImageViewAt(id, Vec2{plotSize, plotSize})
+			SplitPaneExt(&st.skySplit, SplitPaneAttrs{
+				DefaultRatio: 0.56,
+				MinFirst:     180,
+				MinSecond:    180,
+				SashSize:     10,
+				DividerSize:  1,
+			}, func() {
+				skyPlotPane(entries)
+			}, func() {
+				skyListPane(entries)
 			})
-			Container(Attrs(Grow(1), Expand, Clip, Corners(6), BorderWidth(1), BorderColor(0, 0, 80, 1)), func() {
-				Container(Attrs(Viewport, Pad(6)), func() {
-					ScrollOnInput()
-					ScrollBars()
-					if len(entries) == 0 {
-						Label("No tracked satellite is above the horizon right now.", FontSize(13), muted())
-						return
+		})
+	})
+}
+
+func skyPlotPane(entries []skyEntry) {
+	Container(Attrs(UseSurface(SurfacePanel), Grow(1), Expand, Extrinsic, Clip, Corners(8), BorderWidth(1)), func() {
+		Container(Attrs(Expand, Grow(1), Center, Pad(10)), func() {
+			size := GetContentWidth()
+			if h := GetContentHeight(); h < size {
+				size = h
+			}
+			if size > 720 {
+				size = 720
+			}
+			skyPlot(entries, size)
+		})
+	})
+}
+
+func skyPlot(entries []skyEntry, size float32) {
+	if size < 120 {
+		return
+	}
+	col := plotColorsFor(st.cfg.DarkMode)
+	Container(Attrs(FixSize(size, size), Clip), func() {
+		DrawCanvas("sky-plot", Vec2{size, size}, func(c *VectorCanvas) {
+			drawSkyPlot(c, entries, size, col)
+		})
+		plotCardinalLabels(size, col)
+		Container(Attrs(Float(8, 6), MaxWidth(size-16), Clip), func() {
+			noun := "satellites"
+			if len(entries) == 1 {
+				noun = "satellite"
+			}
+			Label(fmt.Sprintf("%d %s above horizon", len(entries), noun), FontSize(12), TextColorVec(col.text), MaxLines(1), TextEllipsis())
+		})
+		Container(Attrs(Float(8, size-20), MaxWidth(size-16), Clip), func() {
+			Label("Azimuth / Elevation at "+st.now.Local().Format("15:04:05"), FontSize(11), TextColorVec(col.dim), MaxLines(1), TextEllipsis())
+		})
+		cx, cy := float64(size)/2, float64(size)/2
+		radius := float64(size)/2 - 2
+		for _, e := range entries {
+			x, y := polarXY(cx, cy, radius, e.az, e.el)
+			est := float32(len([]rune(e.sat.Name)))*6.2 + 4
+			lx := x + 8
+			if lx+est > size-4 {
+				lx = x - 8 - est
+			}
+			if lx < 4 {
+				lx = 4
+			}
+			ly := y - 6
+			if ly < 24 {
+				ly = 24
+			}
+			if ly > size-28 {
+				ly = size - 28
+			}
+			ContainerWithKey(e.sat, Attrs(Float(lx, ly), Cursor(CursorPointer)), func() {
+				Tooltip(fmt.Sprintf("%s: az %.0f° · el %.1f° · %.0f km", e.sat.Name, e.az, e.el, e.rng))
+				if PressAction() {
+					st.openSatDetail(e.sat)
+				}
+				Label(e.sat.Name, FontSize(11), TextColorVec(col.markerLabel), MaxLines(1))
+			})
+		}
+	})
+}
+
+func skyListPane(entries []skyEntry) {
+	Container(Attrs(UseSurface(SurfacePanel), Grow(1), Expand, Extrinsic, Clip, Corners(8), BorderWidth(1)), func() {
+		ScrollOnInput()
+		ScrollBars()
+		Container(Attrs(Expand, Pad(6)), func() {
+			if len(entries) == 0 {
+				Label("No tracked satellite is above the horizon right now.", FontSize(13), muted())
+				return
+			}
+			for _, e := range entries {
+				ContainerWithKey(e.sat, Attrs(Row, Expand, FixHeight(44), CrossMid, Gap(8), Pad2(4, 6), Corners(4), Cursor(CursorPointer)), func() {
+					if IsHovered() {
+						ModAttrs(Background(223, 40, 95, 1))
 					}
-					for _, e := range entries {
-						ContainerWithKey(e.sat, Attrs(Row, Expand, FixHeight(44), CrossMid, Gap(8), Pad2(4, 6), Corners(4), Cursor(CursorPointer)), func() {
-							if IsHovered() {
-								ModAttrs(Background(223, 40, 95, 1))
-							}
-							if PressAction() {
-								st.openSatDetail(e.sat)
-							}
-							drawElevationBadge(e.el)
-							Container(Attrs(Grow(1), Gap(1)), func() {
-								Label(e.sat.Name, FontSize(13), FontWeight(WeightSemibold), MaxLines(1), TextEllipsis())
-								Label(fmt.Sprintf("az %.0f° · el %.1f° · %.0f km", e.az, e.el, e.rng), FontSize(11), muted())
-							})
-						})
+					if PressAction() {
+						st.openSatDetail(e.sat)
 					}
+					drawElevationBadge(e.el)
+					Container(Attrs(Grow(1), Gap(1)), func() {
+						Label(e.sat.Name, FontSize(13), FontWeight(WeightSemibold), MaxLines(1), TextEllipsis())
+						Label(fmt.Sprintf("az %.0f° · el %.1f° · %.0f km", e.az, e.el, e.rng), FontSize(11), muted())
+					})
 				})
-			})
+			}
 		})
 	})
 }

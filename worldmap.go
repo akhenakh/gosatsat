@@ -95,13 +95,26 @@ func simpleWorldFallback(centerLat, centerLng float64, zoom, w, h int) *image.RG
 	grid := color.RGBA{44, 66, 88, 255}
 	for lng := -180; lng <= 180; lng += 30 {
 		x, _ := projectToMap(0, float64(lng), centerLat, centerLng, zoom, w, h)
-		drawLine(img, x, 0, x, float64(h), grid, 1)
+		drawMapLine(img, x, 0, x, float64(h), grid)
 	}
 	for lat := -80; lat <= 80; lat += 20 {
 		_, y := projectToMap(float64(lat), 0, centerLat, centerLng, zoom, w, h)
-		drawLine(img, 0, y, float64(w), y, grid, 1)
+		drawMapLine(img, 0, y, float64(w), y, grid)
 	}
 	return img
+}
+
+func drawMapLine(img *image.RGBA, x0, y0, x1, y1 float64, c color.RGBA) {
+	dx, dy := x1-x0, y1-y0
+	steps := int(math.Hypot(dx, dy))
+	if steps <= 0 {
+		img.SetRGBA(int(x0), int(y0), c)
+		return
+	}
+	for i := 0; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		img.SetRGBA(int(x0+dx*t+0.5), int(y0+dy*t+0.5), c)
+	}
 }
 
 // requestMapRender starts a background base-map render if one is not running.

@@ -45,6 +45,7 @@ func passDetailView() {
 		st.view = viewMain
 		return
 	}
+	ensurePassData(p)
 	Container(Attrs(Viewport), func() {
 		Container(Attrs(Row, Expand, FixHeight(52), UseSurface(SurfaceToolbar), Pad2(0, 14), Gap(10), CrossMid), func() {
 			if Button(IcoArrowLeft, "Back") {
@@ -56,48 +57,105 @@ func passDetailView() {
 			Filler(1)
 			Label(p.Details.AOS.Local().Format("Mon 02 Jan 2006 15:04:05 MST"), FontSize(12), muted())
 		})
-		Container(Attrs(Viewport, Pad(16)), func() {
-			ScrollOnInput()
-			ScrollBars()
-			avail := GetContentWidth()
-			plotSize := avail
-			if plotSize > 520 {
-				plotSize = 520
-			}
-			wide := avail >= 960 && avail-plotSize-24 >= 420
-			if wide {
-				Container(Attrs(Row, Expand, Gap(24), CrossAlign(AlignStart)), func() {
-					Container(Attrs(FixWidth(plotSize), Gap(10)), func() {
-						passPlot(p, plotSize)
-					})
-					Container(Attrs(Grow(1), ExtrinsicWidth, Gap(18)), func() {
-						factsGrid(p)
-						transponderSection(p)
-						dataPointSection(p)
+		Container(Attrs(Grow(1), Expand, Clip), func() {
+			if GetContentWidth() >= 900 {
+				Container(Attrs(Grow(1), Expand, Extrinsic, Clip, Pad(12)), func() {
+					if st.detailSplit <= 0 {
+						st.detailSplit = 0.42
+					}
+					SplitPaneExt(&st.detailSplit, SplitPaneAttrs{
+						DefaultRatio: 0.42,
+						MinFirst:     300,
+						MinSecond:    380,
+						SashSize:     10,
+						DividerSize:  1,
+					}, func() {
+						detailPlotPane(p)
+					}, func() {
+						detailInfoPane(p)
 					})
 				})
 				return
 			}
-			Container(Attrs(Gap(18)), func() {
-				Container(Attrs(Expand, Center), func() {
-					passPlot(p, plotSize)
+			Container(Attrs(Viewport, Pad(16)), func() {
+				ScrollOnInput()
+				ScrollBars()
+				avail := GetContentWidth()
+				plotSize := avail
+				if plotSize > 520 {
+					plotSize = 520
+				}
+				Container(Attrs(Gap(18)), func() {
+					Container(Attrs(Expand, Center), func() {
+						passPlot(p, plotSize)
+					})
+					detailInfoSections(p)
 				})
-				factsGrid(p)
-				transponderSection(p)
-				dataPointSection(p)
 			})
 		})
 	})
 }
 
-// passPlot renders and displays the polar pass plot at the given logical size.
+func detailPlotPane(p *Pass) {
+	Container(Attrs(UseSurface(SurfacePanel), Grow(1), Expand, Extrinsic, Clip, Corners(8), BorderWidth(1)), func() {
+		Container(Attrs(Expand, Grow(1), Center, Pad(12)), func() {
+			size := GetContentWidth()
+			if h := GetContentHeight(); h < size {
+				size = h
+			}
+			if size > 640 {
+				size = 640
+			}
+			passPlot(p, size)
+		})
+	})
+}
+
+func detailInfoPane(p *Pass) {
+	Container(Attrs(UseSurface(SurfacePanel), Grow(1), Expand, Extrinsic, Clip, Corners(8), BorderWidth(1)), func() {
+		ScrollOnInput()
+		ScrollBars()
+		Container(Attrs(Expand, Pad(14), Gap(18)), func() {
+			detailInfoSections(p)
+		})
+	})
+}
+
+func detailInfoSections(p *Pass) {
+	factsGrid(p)
+	transponderSection(p)
+	dataPointSection(p)
+}
+
+// passPlot renders the polar pass plot with the vector canvas and overlays
+// labels using the active UI font.
 func passPlot(p *Pass, size float32) {
-	if size < 120 {
+	if size < 120 || p == nil {
 		return
 	}
-	plot := ensurePassPlot(p, int(size))
-	id := UseImage(fmt.Sprintf("pass-%d-%d", p.NoradID, p.Details.AOS.Unix()), plot)
-	ImageViewAt(id, Vec2{size, size})
+	ensurePassData(p)
+	col := plotColorsFor(st.cfg.DarkMode)
+	Container(Attrs(FixSize(size, size), Clip), func() {
+		DrawCanvas(fmt.Sprintf("pass-plot-%d-%d", p.NoradID, p.Details.AOS.Unix()), Vec2{size, size}, func(c *VectorCanvas) {
+			drawPassPlot(c, p, size, col)
+		})
+		if len(p.DataPoints) < 2 {
+			Container(Attrs(Float(0, 0), FixSize(size, size), Center), func() {
+				Label("No data points", FontSize(14), TextColorVec(col.text))
+			})
+		}
+		Container(Attrs(Float(8, 6), MaxWidth(size-16), Clip), func() {
+			Label(fmt.Sprintf("%s  max %.1f°", p.Name, p.Details.MaxElevation), FontSize(12), TextColorVec(col.text), MaxLines(1), TextEllipsis())
+		})
+		plotCardinalLabels(size, col)
+		if len(p.DataPoints) >= 2 {
+			first, last := p.DataPoints[0], p.DataPoints[len(p.DataPoints)-1]
+			Container(Attrs(Float(8, size-20), MaxWidth(size-16), Clip), func() {
+				Label("AOS "+first.Timestamp.Local().Format("15:04:05")+"   LOS "+last.Timestamp.Local().Format("15:04:05"),
+					FontSize(11), TextColorVec(col.dim), MaxLines(1), TextEllipsis())
+			})
+		}
+	})
 }
 
 func fact(label, value string) {

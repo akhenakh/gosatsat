@@ -234,11 +234,11 @@ func recomputePasses() {
 	}()
 }
 
-// ensurePassPlot lazily fills a pass's fine-grained data points and renders its
-// polar plot. Must be called from the UI thread.
-func ensurePassPlot(p *Pass, size int) *image.RGBA {
+// ensurePassData lazily fills a pass's fine-grained data points. Must be called
+// from the UI thread.
+func ensurePassData(p *Pass) {
 	if p == nil {
-		return nil
+		return
 	}
 	if !p.DataLoaded {
 		if sat := st.sats[p.NoradID]; sat != nil && sat.TLE != nil {
@@ -246,24 +246,6 @@ func ensurePassPlot(p *Pass, size int) *image.RGBA {
 		}
 		p.DataLoaded = true
 	}
-	if p.plot == nil || p.plotSize != size || p.plotDark != st.cfg.DarkMode {
-		p.plot = passPlotImage(p, size, st.cfg.DarkMode)
-		p.plotSize = size
-		p.plotDark = st.cfg.DarkMode
-	}
-	return p.plot
-}
-
-// ensureSkyPlot returns the live sky polar image, regenerated about once a second.
-func ensureSkyPlot(size int) *image.RGBA {
-	key := st.now.Unix()
-	if st.skyImg == nil || st.skyPx != size || st.skyKey != key || st.skyDark != st.cfg.DarkMode {
-		st.skyImg = skyPlotImage(size, st.location(), st.trackedSats(), st.now, st.cfg.DarkMode)
-		st.skyPx = size
-		st.skyKey = key
-		st.skyDark = st.cfg.DarkMode
-	}
-	return st.skyImg
 }
 
 // ensureMapBase returns the cached maprender base image and asks for a new

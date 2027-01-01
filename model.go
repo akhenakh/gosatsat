@@ -68,10 +68,6 @@ type Pass struct {
 
 	// notified is set once the "pass soon" OS notification has been sent.
 	notified bool
-
-	plot     *image.RGBA
-	plotSize int
-	plotDark bool
 }
 
 // State is the whole application state. It is only mutated on the UI thread or
@@ -117,6 +113,10 @@ type State struct {
 	// Preferences draft.
 	prefs *prefsDraft
 
+	// Resizable split ratios for the detail and live-sky views.
+	detailSplit float32
+	skySplit    float32
+
 	// Map tab.
 	mapBase          *image.RGBA
 	mapBaseKey       string
@@ -129,12 +129,6 @@ type State struct {
 	mapInit          bool
 	mapRendering     bool
 	mapErr           string
-
-	// Sky (live polar) tab.
-	skyImg  *image.RGBA
-	skyPx   int
-	skyKey  int64
-	skyDark bool
 }
 
 // prefsDraft is a mutable copy of the config being edited in the preferences view.
@@ -151,6 +145,7 @@ type prefsDraft struct {
 	satQuery      string
 	activeOnly    bool
 	tracked       map[int]bool
+	section       int
 	err           string
 	alert         string
 	alertOpen     bool
@@ -160,11 +155,13 @@ type prefsDraft struct {
 
 func newState() *State {
 	return &State{
-		sats:      map[int]*Sat{},
-		obTracked: map[int]bool{},
-		view:      viewLoading,
-		now:       time.Now(),
-		mapZoom:   2,
+		sats:        map[int]*Sat{},
+		obTracked:   map[int]bool{},
+		view:        viewLoading,
+		now:         time.Now(),
+		mapZoom:     2,
+		detailSplit: 0.42,
+		skySplit:    0.56,
 	}
 }
 

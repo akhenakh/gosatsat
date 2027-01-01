@@ -35,12 +35,14 @@ func TestPassDetailPlot(t *testing.T) {
 	if pass == nil {
 		t.Fatal("no upcoming pass in demo data")
 	}
-	plot := ensurePassPlot(pass, 300)
-	if plot == nil || plot.Bounds() != image.Rect(0, 0, 300, 300) {
-		t.Fatalf("bad plot bounds: %v", plot)
-	}
+	ensurePassData(pass)
 	if len(pass.DataPoints) < 2 {
 		t.Fatalf("expected sampled data points, got %d", len(pass.DataPoints))
+	}
+	st.selPass = pass
+	st.view = viewPassDetail
+	if img := shirei.RenderToImage(1000, 700, RootView); img == nil {
+		t.Fatal("pass detail render returned nil")
 	}
 }
 
@@ -67,9 +69,9 @@ func TestMapBaseNotRerendered(t *testing.T) {
 
 func TestSkyPlot(t *testing.T) {
 	loadDemoData()
-	img := skyPlotImage(240, st.location(), st.trackedSats(), st.now, false)
-	if img == nil || img.Bounds() != image.Rect(0, 0, 240, 240) {
-		t.Fatalf("bad sky plot: %v", img)
+	st.tab = tabSky
+	if img := shirei.RenderToImage(800, 600, RootView); img == nil {
+		t.Fatal("sky plot render returned nil")
 	}
 }
 
@@ -187,8 +189,9 @@ func TestPrefsDirtyAndCloseConfirm(t *testing.T) {
 	}
 	d := st.prefs
 	d.cityQuery = "Zurich"
+	d.section = prefsSectionAppearance
 	if st.prefsDirty() {
-		t.Fatal("filter query should not mark preferences dirty")
+		t.Fatal("filter query and section switch should not mark preferences dirty")
 	}
 	origLat := d.lat
 	d.lat = "10"
@@ -206,6 +209,23 @@ func TestPrefsDirtyAndCloseConfirm(t *testing.T) {
 	d.confirmClose = false
 	if !st.goBack() || st.view != viewMain || st.prefs != nil {
 		t.Fatal("clean prefs should close without confirmation")
+	}
+}
+
+func TestPrefsSectionsRender(t *testing.T) {
+	loadDemoData()
+	st.openPrefs()
+	for _, sec := range []int{
+		prefsSectionLocation,
+		prefsSectionSatellites,
+		prefsSectionElevation,
+		prefsSectionSources,
+		prefsSectionAppearance,
+	} {
+		st.prefs.section = sec
+		if img := shirei.RenderToImage(900, 620, RootView); img == nil {
+			t.Fatalf("rendering preferences section %d returned nil", sec)
+		}
 	}
 }
 

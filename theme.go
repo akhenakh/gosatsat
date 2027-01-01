@@ -49,12 +49,16 @@ func applySatSatSemantics(s *ColorScheme, dark bool) {
 		s.Tones.Warning = ToneColors{Solid: Vec4{36, 86, 52, 1}, OnSolid: Vec4{0, 0, 100, 1}, SoftBg: Vec4{36, 50, 24, 1}, SoftBorder: Vec4{36, 55, 38, 1}, Text: Vec4{40, 85, 70, 1}}
 		s.Tones.Danger = ToneColors{Solid: Vec4{356, 74, 50, 1}, OnSolid: Vec4{0, 0, 100, 1}, SoftBg: Vec4{356, 45, 22, 1}, SoftBorder: Vec4{356, 55, 40, 1}, Text: Vec4{356, 85, 72, 1}}
 		s.Tones.Neutral = ToneColors{Solid: Vec4{220, 16, 35, 1}, OnSolid: Vec4{220, 12, 90, 1}, SoftBg: Vec4{0, 0, 22, 1}, SoftBorder: Vec4{220, 14, 32, 1}, Text: Vec4{220, 12, 78, 1}}
+		s.List.Selected = SurfaceColors{Background: s.Tones.Accent.SoftBg, Text: s.Tones.Accent.Text, Border: s.Tones.Accent.SoftBorder}
+		s.List.Hovered = SurfaceColors{Background: s.Table.Hovered, Text: s.Surfaces.Panel.Text}
 	} else {
 		s.Tones.Accent = ToneColors{Solid: satsatRed, OnSolid: Vec4{0, 0, 100, 1}, SoftBg: Vec4{356, 82, 94, 1}, SoftBorder: Vec4{356, 82, 82, 1}, Text: Vec4{356, 80, 40, 1}}
 		s.Tones.Success = ToneColors{Solid: Vec4{120, 60, 35, 1}, OnSolid: Vec4{0, 0, 100, 1}, SoftBg: Vec4{120, 60, 88, 1}, SoftBorder: Vec4{120, 45, 72, 1}, Text: Vec4{120, 50, 25, 1}}
 		s.Tones.Warning = ToneColors{Solid: Vec4{36, 90, 46, 1}, OnSolid: Vec4{0, 0, 100, 1}, SoftBg: Vec4{36, 90, 92, 1}, SoftBorder: Vec4{36, 75, 76, 1}, Text: Vec4{30, 80, 30, 1}}
 		s.Tones.Danger = ToneColors{Solid: Vec4{356, 75, 44, 1}, OnSolid: Vec4{0, 0, 100, 1}, SoftBg: Vec4{356, 80, 94, 1}, SoftBorder: Vec4{356, 80, 82, 1}, Text: Vec4{356, 80, 40, 1}}
 		s.Tones.Neutral = ToneColors{Solid: Vec4{220, 12, 35, 1}, OnSolid: Vec4{0, 0, 100, 1}, SoftBg: Vec4{0, 0, 93, 1}, SoftBorder: Vec4{220, 12, 82, 1}, Text: Vec4{220, 14, 28, 1}}
+		s.List.Selected = SurfaceColors{Background: s.Tones.Accent.SoftBg, Text: s.Tones.Accent.Text, Border: s.Tones.Accent.SoftBorder}
+		s.List.Hovered = SurfaceColors{Background: s.Table.Hovered, Text: s.Surfaces.Panel.Text}
 	}
 }
 
